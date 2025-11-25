@@ -1,0 +1,134 @@
+version: '3.8'
+
+# ZYP LLM Gateway - Standalone Local LLM Service
+# Usage:
+#   docker-compose up -d              # Start Ollama + Gateway
+#   docker-compose up -d ollama       # Start just Ollama
+#   docker-compose --profile vllm up  # Start with vLLM instead
+
+services:
+  # Ollama - Primary LLM backend (recommended for development)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: zyp-llm-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_NUM_PARALLEL=4
+      - OLLAMA_MAX_LOADED_MODELS=2
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    command: serve
+
+  # vLLM - Production-grade serving (optional, use --profile vllm)
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: zyp-llm-vllm
+    profiles:
+      - vllm
+    ports:
+      - "8000:8000"
+    volumes:
+      - vllm-models:/models
+    environment:
+      - MODEL_NAME=meta-llama/Llama-3.3-70B-Instruct
+      - TENSOR_PARALLEL_SIZE=2
+      - GPU_MEMORY_UTILIZATION=0.95
+      - MAX_NUM_BATCHED_TOKENS=32768
+      - DTYPE=half
+      - TRUST_REMOTE_CODE=true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+        limits:
+          memory: 140G
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Redis - Optional caching layer
+  redis:
+    image: redis:7-alpine
+    container_name: zyp-llm-redis
+    profiles:
+      - cache
+    ports:
+      - "6381:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # LLM Gateway - OpenAI-compatible API
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.llm-gateway
+    container_name: zyp-llm-gateway
+    ports:
+      - "3458:3458"
+    environment:
+      - NODE_ENV=production
+      - OLLAMA_URL=http://ollama:11434
+      - VLLM_URL=http://vllm:8000
+      - REDIS_URL=${REDIS_URL:-}
+      - DEFAULT_BACKEND=ollama
+      - ENABLE_CACHING=${ENABLE_CACHING:-false}
+      - MAX_TOKENS=4096
+      - DEFAULT_TEMPERATURE=0.7
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3458/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  ollama-models:
+    name: zyp-ollama-models
+  vllm-models:
+    name: zyp-vllm-models
+  redis-data:
+    name: zyp-llm-redis-data
+
+networks:
+  llm-network:
+    name: zyp-llm-network
+    driver: bridge

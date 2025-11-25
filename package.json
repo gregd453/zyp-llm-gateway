@@ -1,0 +1,50 @@
+{
+  "name": "@zyp/llm-gateway",
+  "version": "1.0.0",
+  "description": "Local LLM gateway with Ollama/vLLM support and OpenAI-compatible API",
+  "main": "src/llm-client.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregd453/zyp-llm-gateway.git"
+  },
+  "author": "Greg Davis",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/llm-gateway.js",
+    "dev": "nodemon src/llm-gateway.js",
+    "test": "node examples/agent-integration.js",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "docker:build": "docker build -f Dockerfile.llm-gateway -t zyp-llm-gateway .",
+    "docker:pull-models": "docker exec zyp-llm-ollama sh -c 'ollama pull llama3.3:70b-instruct && ollama pull llama3.3:8b-instruct'",
+    "docker:pull-small": "docker exec zyp-llm-ollama ollama pull llama3.3:8b-instruct",
+    "health": "curl -s http://localhost:3458/health | jq"
+  },
+  "exports": {
+    ".": {
+      "import": "./src/llm-client.js",
+      "require": "./src/llm-client.js"
+    },
+    "./client": "./src/llm-client.js",
+    "./gateway": "./src/llm-gateway.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.24.0",
+    "axios": "^1.6.0",
+    "express": "^4.18.2",
+    "ioredis": "^5.3.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "keywords": [
+    "llm",
+    "llama",
+    "ai",
+    "ollama",
+    "vllm",
+    "openai-compatible",
+    "local-llm",
+    "gateway"
+  ]
+}
